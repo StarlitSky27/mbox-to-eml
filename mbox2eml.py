@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 from email.header import decode_header, make_header
 from pathlib import Path
 
-MAX_STEM = 120  # filename length budget, excluding the .eml suffix
+MAX_STEM = 120  # subject character limit
+MAX_STEM_BYTES = 255 - len(".eml")  # include the index, timestamp and collision suffix
 
 # Characters illegal on Windows/macOS, plus control characters.
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -96,11 +97,15 @@ def message_bytes(mbox: mailbox.mbox, key: int, unescape: str) -> bytes:
 
 
 def unique_path(directory: Path, stem: str, taken: set[str]) -> Path:
-    candidate = stem
+    # Truncate only the filename, never the original message header.
+    encoded = stem.encode("utf-8")
+    candidate = encoded[:MAX_STEM_BYTES].decode("utf-8", errors="ignore")
     counter = 2
     while candidate.lower() in taken:
         suffix = f"-{counter}"
-        candidate = f"{stem[:MAX_STEM - len(suffix)]}{suffix}"
+        prefix = stem[:MAX_STEM - len(suffix)].encode("utf-8")
+        budget = MAX_STEM_BYTES - len(suffix)
+        candidate = prefix[:budget].decode("utf-8", errors="ignore") + suffix
         counter += 1
     taken.add(candidate.lower())
     return directory / f"{candidate}.eml"
